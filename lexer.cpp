@@ -1,16 +1,3 @@
-// lexer.cpp -- turns Eymenium source text into a token stream.
-//
-// Indentation handling: like Python, leading whitespace is significant.
-// We track an indent stack; increases emit INDENT, decreases emit one
-// DEDENT per level popped. Only spaces are supported for indentation
-// (tabs are rejected with a clear error) to avoid the tabs-vs-spaces
-// ambiguity entirely.
-//
-// Multi-line statements: unlike Python, we do NOT track bracket depth to
-// suppress newlines inside (), [], {}. Instead a trailing backslash `\`
-// explicitly continues a logical line onto the next physical line. This
-// is a deliberate simplification -- documented in the README.
-
 #include "eymenium.hpp"
 #include <cctype>
 #include <stdexcept>
@@ -48,7 +35,6 @@ struct Lexer {
             else if (c == '\t') { err("tabs are not supported for indentation; use spaces"); }
             else break;
         }
-        // blank line or comment-only line: don't touch indent stack
         if (peek() == '\n' || peek() == '\0' || peek() == '#') return;
 
         if (col > indentStack.back()) {
@@ -66,7 +52,7 @@ struct Lexer {
     void lexString(char quote) {
         std::string s;
         int startLine = line;
-        advance(); // consume opening quote
+        advance();
         while (true) {
             char c = peek();
             if (c == '\0' || c == '\n') { line = startLine; err("unterminated string literal"); }
@@ -111,7 +97,7 @@ struct Lexer {
                 while (isdigit((unsigned char)peek())) exp += advance();
                 s += exp;
             } else {
-                pos = save; // not actually an exponent, back off
+                pos = save;
             }
         }
         Token t; t.kind = TokKind::Number; t.line = startLine; t.isFloat = isFloat;
@@ -130,8 +116,6 @@ struct Lexer {
             if (c == '\0') break;
             if (c == '#') { while (peek() != '\n' && peek() != '\0') advance(); continue; }
             if (c == '\n') {
-                // avoid duplicate NEWLINEs for blank lines; tag the token with
-                // the line that's ending, THEN advance the line counter
                 if (!out.empty() && out.back().kind != TokKind::Newline &&
                     out.back().kind != TokKind::Indent && out.back().kind != TokKind::Dedent) {
                     push(TokKind::Newline);
@@ -140,7 +124,7 @@ struct Lexer {
                 atLineStart = true;
                 continue;
             }
-            if (c == '\\' && peek(1) == '\n') { advance(); advance(); line++; continue; } // line continuation
+            if (c == '\\' && peek(1) == '\n') { advance(); advance(); line++; continue; }
             if (c == ' ' || c == '\r') { advance(); continue; }
             if (c == '"' || c == '\'') { lexString(c); continue; }
             if (isdigit((unsigned char)c)) { lexNumber(); continue; }
@@ -151,7 +135,6 @@ struct Lexer {
                 out.push_back(t);
                 continue;
             }
-            // operators / punctuation (longest match first)
             static const char* two[] = {"==","!=","<=",">=","**","//","+=","-=","*=","/=","%=", nullptr};
             std::string two_s; two_s += c; two_s += peek(1);
             bool matched = false;
@@ -167,14 +150,13 @@ struct Lexer {
             }
             err(std::string("unexpected character '") + c + "'");
         }
-        // final newline + dedents to close out the file cleanly
         if (!out.empty() && out.back().kind != TokKind::Newline) push(TokKind::Newline);
         while (indentStack.size() > 1) { indentStack.pop_back(); push(TokKind::Dedent); }
         push(TokKind::End);
     }
 };
 
-} // namespace
+}
 
 std::vector<Token> lex(const std::string& source, const std::string& filename) {
     Lexer lx(source, filename);
