@@ -1,5 +1,3 @@
-// main.cpp -- CLI entry point for the native Eymenium interpreter.
-
 #include "eymenium.hpp"
 #include <iostream>
 #include <fstream>
