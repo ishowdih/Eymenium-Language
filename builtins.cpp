@@ -1,11 +1,3 @@
-// builtins.cpp -- native functions pre-bound into the global scope.
-//
-// These are NOT keywords (see the design note in eym's docs): they're
-// ordinary names bound to a callable before user code runs, exactly like
-// `out`/`getuser`/`cmd` in the earlier Python-hosted prototype -- except
-// here `cmd` genuinely needs no host runtime to piggyback on, since this
-// whole interpreter is already native code.
-
 #include "eymenium.hpp"
 #include <iostream>
 #include <cmath>
@@ -38,7 +30,7 @@ void Interpreter::registerBuiltins() {
     def("getuser", [](std::vector<Value>& args) -> Value {
         if (!args.empty()) std::cout << valueToString(args[0], false) << std::flush;
         std::string line;
-        if (!std::getline(std::cin, line)) throw EymeniumThrow{}; // caller sees a generic error; acceptable for EOF-on-input edge case
+        if (!std::getline(std::cin, line)) throw EymeniumThrow{}; 
         return Value(line);
     });
 
@@ -98,8 +90,6 @@ void Interpreter::registerBuiltins() {
         return Value(RangeVal{start, stop, step});
     });
 
-    // ---- list / dict helpers (no dot-method syntax on builtins in v1, so
-    // these are free functions -- see README "design choices") ----
 
     def("append", [this](std::vector<Value>& args) -> Value {
         if (args.size() < 2 || !std::holds_alternative<ListVal>(args[0].v)) throwError("ArgumentError", "append(list, value) expects a list", 0);
@@ -150,7 +140,6 @@ void Interpreter::registerBuiltins() {
         return Value(out);
     });
 
-    // ---- math / conversion (no import needed, same philosophy as `cmd`) ----
 
     def("sqrt", [this](std::vector<Value>& args) -> Value {
         if (args.empty()) throwError("ArgumentError", "sqrt(x) needs an argument", 0);
