@@ -1,24 +1,3 @@
-// parser.cpp -- recursive-descent parser for Eymenium.
-//
-// Grammar summary (low to high precedence for expressions):
-//   lambda:     fn ( params ) : expr
-//   or:         and (either and)*
-//   and:        not (also not)*
-//   not:        deny not | comparison
-//   comparison: additive ((==|!=|<|<=|>|>=|within|same) additive)*
-//   additive:   term ((+|-) term)*
-//   term:       unary ((*|/|%|//) unary)*
-//   unary:      -unary | power
-//   power:      postfix (** unary)?
-//   postfix:    primary (call | index | attr)*
-//   primary:    NUMBER | STRING | yes | no | null | IDENT | (expr)
-//               | [ list-or-comprehension ] | { dict } | fn(...) : expr
-//
-// Statements are parsed at the top level of parseStatement(); assignment is
-// handled as a statement (parse an expr, then check for `=`/aug-assign)
-// rather than as a low-precedence expression operator, mirroring how
-// Python itself treats assignment as a statement, not an expression.
-
 #include "eymenium.hpp"
 #include <stdexcept>
 
@@ -64,7 +43,6 @@ struct Parser {
     }
     void skipNewlines() { while (cur().kind == TokKind::Newline) advance(); }
 
-    // reserved words that cannot be used as plain identifiers in expression position
     bool isReservedWord(const std::string& s) {
         static const std::vector<std::string> kws = {
             "exp","chk","orchk","nah","loop","spin","back","stop","skip","nop",
@@ -77,8 +55,6 @@ struct Parser {
     }
 
     NodePtr makeNode(NodeKind k) { return std::make_unique<Node>(k, cur().line); }
-
-    // ---------------- top level / blocks ----------------
 
     NodePtr parseProgram() {
         auto prog = std::make_unique<Node>(NodeKind::Program, 1);
@@ -93,7 +69,7 @@ struct Parser {
     NodePtr parseBlock() {
         skipNewlines();
         if (cur().kind != TokKind::Indent) err("expected an indented block");
-        advance(); // Indent
+        advance();
         auto blk = makeNode(NodeKind::Block);
         skipNewlines();
         while (cur().kind != TokKind::Dedent) {
@@ -101,11 +77,9 @@ struct Parser {
             blk->children.push_back(parseStatement());
             skipNewlines();
         }
-        advance(); // Dedent
+        advance();
         return blk;
     }
-
-    // ---------------- statements ----------------
 
     NodePtr parseStatement() {
         if (isKw("chk")) return parseIf();
@@ -134,7 +108,6 @@ struct Parser {
         expectOp(":");
         n->children.push_back(parseBlock());
         if (isKw("orchk")) {
-            // desugar elif into a nested If in the else slot
             auto elifNode = makeNode(NodeKind::If);
             expectKw("orchk");
             elifNode->children.push_back(parseExpr());
@@ -152,7 +125,6 @@ struct Parser {
         }
         return n;
     }
-    // handles further orchk/nah chained after the first orchk was already consumed by parseIf
     NodePtr finishIfChain() {
         if (isKw("orchk")) {
             auto elifNode = makeNode(NodeKind::If);
@@ -324,7 +296,7 @@ struct Parser {
             if (isOp(a)) {
                 advance();
                 auto n = makeNode(NodeKind::Assign);
-                n->str = a.substr(0, a.size() - 1); // strip trailing '='
+                n->str = a.substr(0, a.size() - 1);
                 n->children.push_back(std::move(lhs));
                 n->children.push_back(parseExpr());
                 expectNewline();
@@ -336,8 +308,6 @@ struct Parser {
         expectNewline();
         return n;
     }
-
-    // ---------------- expressions ----------------
 
     NodePtr parseExpr() { return parseLambdaOrOr(); }
 
@@ -460,7 +430,7 @@ struct Parser {
             n->str = "**";
             advance();
             n->children.push_back(std::move(left));
-            n->children.push_back(parseUnary()); // right-assoc, allows unary on rhs
+            n->children.push_back(parseUnary());
             return n;
         }
         return left;
@@ -546,11 +516,11 @@ struct Parser {
             auto n = std::make_unique<Node>(NodeKind::ListComp, ln);
             n->str = expectIdent();
             expectKw("within");
-            n->children.push_back(parseExpr());       // [0] iterable
-            n->children.push_back(std::move(first));   // [1] result expr
+            n->children.push_back(parseExpr());
+            n->children.push_back(std::move(first));
             if (isKw("chk")) {
                 advance();
-                n->children.push_back(parseExpr());     // [2] condition
+                n->children.push_back(parseExpr());
             } else {
                 n->children.push_back(nullptr);
             }
@@ -561,7 +531,7 @@ struct Parser {
         n->children.push_back(std::move(first));
         while (isOp(",")) {
             advance();
-            if (isOp("]")) break; // trailing comma
+            if (isOp("]")) break;
             n->children.push_back(parseExpr());
         }
         expectOp("]");
@@ -572,9 +542,9 @@ struct Parser {
         auto n = makeNode(NodeKind::DictLit);
         expectOp("{");
         while (!isOp("}")) {
-            n->children.push_back(parseExpr()); // key
+            n->children.push_back(parseExpr());
             expectOp(":");
-            n->children.push_back(parseExpr()); // value
+            n->children.push_back(parseExpr());
             if (isOp(",")) advance(); else break;
         }
         expectOp("}");
@@ -582,7 +552,7 @@ struct Parser {
     }
 };
 
-} // namespace
+}
 
 NodePtr parseProgram(std::vector<Token>& tokens, const std::string& filename) {
     Parser p(tokens, filename);
