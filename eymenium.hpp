@@ -1,28 +1,3 @@
-// eymenium.hpp -- shared declarations for the Eymenium native interpreter.
-//
-// Design notes (for the reader coming from a compiler background):
-//
-// * AST nodes use one "universal" Node struct with a Kind tag rather than a
-//   class hierarchy + visitor pattern. This trades some type safety for a
-//   much smaller amount of boilerplate, which matters for a hand-rolled
-//   interpreter of this size. Interpretation is a big switch over Kind.
-//
-// * The lexer does NOT have a token kind per keyword. Keywords are just
-//   IDENT tokens whose text happens to match a reserved word; the parser
-//   checks token text directly. This keeps the token enum tiny and avoids
-//   a giant keyword-to-tokenkind table.
-//
-// * Values are a tagged variant (std::variant). Compound types (list, dict,
-//   instance, function) are stored behind shared_ptr so that assignment
-//   copies a *reference*, matching Python/Eymenium's "everything is an
-//   object reference" semantics -- mutating a list through one variable is
-//   visible through an alias, exactly like the language you're used to.
-//
-// * Control flow (return/break/continue/throw) is implemented with C++
-//   exceptions internal to the interpreter. This is a completely standard
-//   technique for tree-walking interpreters and keeps eval() from needing
-//   an explicit "signal" return channel threaded through every call.
-
 #pragma once
 #include <string>
 #include <vector>
@@ -33,16 +8,13 @@
 #include <functional>
 #include <stdexcept>
 
-// ============================================================================
-// Lexer
-// ============================================================================
 
 enum class TokKind { Ident, Number, String, Op, Newline, Indent, Dedent, End };
 
 struct Token {
     TokKind kind;
-    std::string text;      // raw text: identifier name, operator symbol, or unescaped string content
-    bool isFloat = false;  // for Number tokens
+    std::string text;      
+    bool isFloat = false;  
     long long ival = 0;
     double fval = 0.0;
     int line = 0;
@@ -50,9 +22,6 @@ struct Token {
 
 std::vector<Token> lex(const std::string& source, const std::string& filename);
 
-// ============================================================================
-// AST
-// ============================================================================
 
 enum class NodeKind {
     Program, Block,
@@ -85,29 +54,25 @@ struct Node {
     NodeKind kind;
     int line = 0;
 
-    // generic payload fields, meaning depends on `kind` (see comments at each
-    // construction site in parser.cpp for exactly which fields are used)
-    std::string str;                       // identifier text / operator text / string literal / attr name / class name / import name
+    std::string str;                       
     bool isFloat = false;
     long long ival = 0;
     double fval = 0.0;
     bool bval = false;
 
-    std::vector<NodePtr> children;         // general-purpose child list
-    std::vector<std::string> names;        // GLOBAL/NONLOCAL name lists
-    std::vector<std::string> paramNames;   // FuncDef/Lambda parameter names
-    std::vector<NodePtr> paramDefaults;    // parallel to paramNames; nullptr = no default
-    std::vector<CatchClause> catches;      // Try node's catch clauses
-    NodePtr finallyBlock;                  // Try node's optional finally block (or null)
+    std::vector<NodePtr> children;         
+    std::vector<std::string> names;        
+    std::vector<std::string> paramNames;   
+    std::vector<NodePtr> paramDefaults;    
+    std::vector<CatchClause> catches;      
+    NodePtr finallyBlock;                  
 
     Node(NodeKind k, int ln) : kind(k), line(ln) {}
 };
 
 NodePtr parseProgram(std::vector<Token>& tokens, const std::string& filename);
 
-// ============================================================================
-// Runtime values
-// ============================================================================
+
 
 struct Environment;
 struct FunctionValue;
@@ -117,7 +82,7 @@ struct Value;
 
 using EnvPtr = std::shared_ptr<Environment>;
 using ListVal = std::shared_ptr<std::vector<Value>>;
-using DictVal = std::shared_ptr<std::unordered_map<std::string, Value>>; // string-keyed dict (documented simplification)
+using DictVal = std::shared_ptr<std::unordered_map<std::string, Value>>; 
 using FuncVal = std::shared_ptr<FunctionValue>;
 using ClassVal = std::shared_ptr<ClassValue>;
 using InstVal = std::shared_ptr<InstanceValue>;
@@ -129,7 +94,7 @@ struct RangeVal {
 
 struct Value {
     std::variant<
-        std::monostate,   // null
+        std::monostate,   
         bool,
         long long,
         double,
@@ -161,9 +126,7 @@ struct Value {
 struct Environment : std::enable_shared_from_this<Environment> {
     std::unordered_map<std::string, Value> vars;
     EnvPtr parent;
-    // names declared `glob`/`nloc` in THIS function scope (see interpreter.cpp
-    // assignTo() -- plain assignment defaults to local-only, Python-style,
-    // and these sets are what let glob/nloc redirect a write elsewhere)
+  
     std::unordered_set<std::string> globalDecls;
     std::unordered_set<std::string> nonlocalDecls;
     explicit Environment(EnvPtr p = nullptr) : parent(p) {}
@@ -174,7 +137,6 @@ struct Environment : std::enable_shared_from_this<Environment> {
         out = it->second;
         return true;
     }
-    // walks up the closure chain
     bool get(const std::string& name, Value& out) {
         Environment* e = this;
         while (e) {
@@ -185,8 +147,6 @@ struct Environment : std::enable_shared_from_this<Environment> {
         return false;
     }
     void define(const std::string& name, const Value& val) { vars[name] = val; }
-    // assigns to the nearest enclosing scope that already defines `name`;
-    // if none does, defines it locally (this is how a bare `x = 1` behaves)
     void assign(const std::string& name, const Value& val) {
         Environment* e = this;
         while (e) {
@@ -201,15 +161,15 @@ struct Environment : std::enable_shared_from_this<Environment> {
 struct FunctionValue {
     std::string name;
     std::vector<std::string> paramNames;
-    std::vector<Node*> paramDefaults;  // raw pointers into the owning AST (AST outlives all execution)
-    Node* body = nullptr;              // Block node (statement body) OR expr node (lambda)
+    std::vector<Node*> paramDefaults;  
+    Node* body = nullptr;              
     bool isLambda = false;
     EnvPtr closure;
 };
 
 struct ClassValue {
     std::string name;
-    ClassVal parent;  // nullptr if no base class
+    ClassVal parent;  
     std::unordered_map<std::string, FuncVal> methods;
     std::unordered_map<std::string, Value> classVars;
 
@@ -237,17 +197,13 @@ struct InstanceValue {
     std::unordered_map<std::string, Value> fields;
 };
 
-// thrown for `throw`, and for internal runtime errors (division by zero,
-// undefined name, wrong arg count, ...) which are represented as instances
-// of pre-registered built-in "error classes" -- see interpreter.cpp
+
 struct EymeniumThrow { Value payload; };
 
 struct ReturnSignal { Value value; };
 struct BreakSignal {};
 struct ContinueSignal {};
 
-// raised for things that should stop the whole program (parse errors,
-// uncaught throws reaching top level, etc.)
 struct EymeniumFatal : std::runtime_error {
     explicit EymeniumFatal(const std::string& msg) : std::runtime_error(msg) {}
 };
