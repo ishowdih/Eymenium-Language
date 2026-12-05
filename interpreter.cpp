@@ -1,14 +1,3 @@
-// interpreter.cpp -- evaluates the AST produced by parser.cpp.
-//
-// Scoping model: only function calls, lambda calls, and class-body
-// execution introduce a new Environment. if/while/for/try do NOT create
-// new scopes (matching how Python's own if/while/for work). Plain
-// assignment (`x = 1`) is LOCAL-ONLY by default -- it writes into the
-// current function's own scope, creating the name there if needed, even
-// if an outer scope already has a variable with that name. `glob`/`nloc`
-// override this per-name, exactly mirroring Python's `global`/`nonlocal`.
-// Reads always search the full closure chain, unaffected by any of this.
-
 #include "eymenium.hpp"
 #include <iostream>
 #include <fstream>
@@ -17,9 +6,6 @@
 #include <algorithm>
 #include <cstdlib>
 
-// ============================================================================
-// Value helpers
-// ============================================================================
 
 static std::string formatDouble(double d) {
     if (std::isnan(d)) return "nan";
@@ -27,7 +13,6 @@ static std::string formatDouble(double d) {
     std::ostringstream ss;
     ss << d;
     std::string s = ss.str();
-    // ensure it always reads as a float (e.g. "3" -> "3.0"), like Python
     if (s.find('.') == std::string::npos && s.find('e') == std::string::npos &&
         s.find("inf") == std::string::npos && s.find("nan") == std::string::npos) {
         s += ".0";
@@ -137,7 +122,7 @@ bool valuesEqual(const Value& a, const Value& b) {
             }
             return true;
         }
-        else return false; // functions/classes/instances: identity only (see 'same')
+        else return false;
     }, a.v);
 }
 
@@ -150,13 +135,10 @@ static bool identicalValues(const Value& a, const Value& b) {
         else if constexpr (std::is_same_v<T, FuncVal>) return x == std::get<FuncVal>(b.v);
         else if constexpr (std::is_same_v<T, ClassVal>) return x == std::get<ClassVal>(b.v);
         else if constexpr (std::is_same_v<T, InstVal>) return x == std::get<InstVal>(b.v);
-        else return valuesEqual(Value(x), b); // primitives: identity == equality
+        else return valuesEqual(Value(x), b);
     }, a.v);
 }
 
-// ============================================================================
-// Interpreter
-// ============================================================================
 
 Interpreter::Interpreter() {
     globals = std::make_shared<Environment>();
@@ -180,7 +162,6 @@ void Interpreter::throwError(const std::string& type, const std::string& msg, in
     throw EymeniumThrow{ Value(inst) };
 }
 
-// ---------------- iteration ----------------
 
 static std::vector<Value> materializeIterable(Value v, Interpreter* interp, int line, std::function<void(const std::string&, const std::string&, int)> err) {
     std::vector<Value> items;
@@ -201,9 +182,6 @@ static std::vector<Value> materializeIterable(Value v, Interpreter* interp, int 
     return items;
 }
 
-// ============================================================================
-// eval() -- expressions
-// ============================================================================
 
 Value Interpreter::eval(Node* n, EnvPtr env) {
     switch (n->kind) {
@@ -319,9 +297,6 @@ Value Interpreter::eval(Node* n, EnvPtr env) {
     }
 }
 
-// ============================================================================
-// binary operators
-// ============================================================================
 
 Value Interpreter::binaryOpDispatch(const std::string& op, Value l, Value r, int line) {
     if (op == "==") return Value(valuesEqual(l, r));
@@ -344,8 +319,6 @@ Value Interpreter::binaryOpDispatch(const std::string& op, Value l, Value r, int
     }
 
     if (op == "+" && (std::holds_alternative<std::string>(l.v) || std::holds_alternative<std::string>(r.v))) {
-        // string concatenation with auto-stringify -- a deliberate Eymenium
-        // ergonomic choice, unlike Python's stricter str()-required rule
         return Value(valueToString(l, false) + valueToString(r, false));
     }
     if (op == "+" && std::holds_alternative<ListVal>(l.v) && std::holds_alternative<ListVal>(r.v)) {
@@ -380,7 +353,7 @@ Value Interpreter::binaryOpDispatch(const std::string& op, Value l, Value r, int
             if (b == 0) throwError("DivisionError", "division by zero", line);
             long long a = std::get<long long>(l.v);
             long long q = a / b;
-            if ((a % b != 0) && ((a < 0) != (b < 0))) q--; // floor toward -inf like Python
+            if ((a % b != 0) && ((a < 0) != (b < 0))) q--;
             return Value(q);
         }
         double b = toDouble(r);
@@ -393,7 +366,7 @@ Value Interpreter::binaryOpDispatch(const std::string& op, Value l, Value r, int
             if (b == 0) throwError("DivisionError", "modulo by zero", line);
             long long a = std::get<long long>(l.v);
             long long m = a % b;
-            if (m != 0 && ((m < 0) != (b < 0))) m += b; // Python-style modulo sign
+            if (m != 0 && ((m < 0) != (b < 0))) m += b;
             return Value(m);
         }
         double b = toDouble(r);
@@ -420,9 +393,6 @@ Value Interpreter::binaryOpDispatch(const std::string& op, Value l, Value r, int
     throw EymeniumFatal("internal error: unhandled operator '" + op + "'");
 }
 
-// ============================================================================
-// attribute / index access
-// ============================================================================
 
 Value Interpreter::getAttr(Value obj, const std::string& name, int line) {
     if (std::holds_alternative<InstVal>(obj.v)) {
@@ -509,9 +479,6 @@ void Interpreter::indexSet(Value obj, Value idx, const Value& val, int line) {
     throwError("TypeMismatchError", "cannot assign into a " + valueKind(obj), line);
 }
 
-// ============================================================================
-// calling
-// ============================================================================
 
 Value Interpreter::callFunction(FuncVal fn, std::vector<Value>& args, InstVal boundSelf) {
     auto callEnv = std::make_shared<Environment>(fn->closure);
@@ -557,9 +524,6 @@ Value Interpreter::callValue(Value callee, std::vector<Value>& args, int line) {
     throwError("TypeMismatchError", "a " + valueKind(callee) + " is not callable", line);
 }
 
-// ============================================================================
-// assignment targets
-// ============================================================================
 
 void Interpreter::assignTo(Node* target, const Value& val, EnvPtr env) {
     if (target->kind == NodeKind::Ident) {
@@ -570,7 +534,7 @@ void Interpreter::assignTo(Node* target, const Value& val, EnvPtr env) {
             while (e) { auto it = e->vars.find(name); if (it != e->vars.end()) { it->second = val; return; } e = e->parent.get(); }
             throwError("NameError", "no binding for nonlocal '" + name + "'", target->line);
         }
-        env->define(name, val); // local-only default, Python-style
+        env->define(name, val);
         return;
     }
     if (target->kind == NodeKind::Index) {
@@ -587,9 +551,6 @@ void Interpreter::assignTo(Node* target, const Value& val, EnvPtr env) {
     throwError("SyntaxError", "invalid assignment target", target->line);
 }
 
-// ============================================================================
-// exec() -- statements
-// ============================================================================
 
 void Interpreter::execBlock(Node* block, EnvPtr env) {
     for (auto& stmt : block->children) exec(stmt.get(), env);
@@ -765,12 +726,9 @@ void Interpreter::exec(Node* n, EnvPtr env) {
     }
 }
 
-// ============================================================================
-// modules
-// ============================================================================
 
 void Interpreter::loadModule(const std::string& name, EnvPtr env, int line) {
-    for (auto& m : loadedModules) if (m == name) return; // already loaded, no-op
+    for (auto& m : loadedModules) if (m == name) return;
     std::string path = baseDir.empty() ? (name + ".eym") : (baseDir + "/" + name + ".eym");
     std::ifstream f(path);
     if (!f) throwError("ImportError", "module '" + name + "' not found (looked for " + path + ")", line);
@@ -779,15 +737,9 @@ void Interpreter::loadModule(const std::string& name, EnvPtr env, int line) {
     auto program = parseProgram(tokens, path);
     execBlock(program.get(), env);
     loadedModules.push_back(name);
-    // note: the parsed AST for the module is intentionally leaked for the
-    // process lifetime -- function/class values created while executing it
-    // hold raw Node* pointers into this tree, so it must outlive them.
     program.release();
 }
 
-// ============================================================================
-// top-level run / repl
-// ============================================================================
 
 void Interpreter::run(Node* program, const std::string& filename) {
     size_t slash = filename.find_last_of("/\\");
@@ -845,7 +797,7 @@ void Interpreter::runRepl() {
                         std::cerr << "error: " << msg << std::endl;
                     }
                 }
-                program.release(); // functions defined in the REPL may still reference this AST
+                program.release();
             } catch (EymeniumFatal& e) {
                 std::cerr << e.what() << std::endl;
             }
